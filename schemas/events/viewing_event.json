@@ -1,0 +1,122 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://recslate.local/schemas/events/viewing_event.json",
+  "title": "ViewingEvent",
+  "description": "User viewing interaction event (play, pause, completion, rating). Enforces rating_value in 1..5 when event_type == 'rating'.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "event_id",
+    "event_type",
+    "event_time",
+    "ingest_time",
+    "profile_id",
+    "title_id",
+    "region",
+    "maturity_rating"
+  ],
+  "properties": {
+    "event_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Globally unique event identifier (UUIDv4 or ULID) for deduplication."
+    },
+    "event_type": {
+      "type": "string",
+      "enum": ["play", "pause", "completion", "rating"],
+      "description": "Type of viewing or rating interaction."
+    },
+    "event_time": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Client-observed RFC 3339 / ISO-8601 UTC timestamp."
+    },
+    "ingest_time": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Server-assigned RFC 3339 / ISO-8601 UTC ingest timestamp."
+    },
+    "profile_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Unique viewer profile identifier."
+    },
+    "title_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Catalog title identifier."
+    },
+    "region": {
+      "type": "string",
+      "pattern": "^[A-Z]{2}$",
+      "description": "ISO 3166-1 alpha-2 country/region code."
+    },
+    "maturity_rating": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Profile/content maturity tier (e.g., G, PG, PG-13, R, TV-MA, KIDS)."
+    },
+    "session_id": {
+      "type": ["string", "null"],
+      "minLength": 1
+    },
+    "device_type": {
+      "type": ["string", "null"],
+      "minLength": 1
+    },
+    "position_ms": {
+      "type": ["integer", "null"],
+      "minimum": 0
+    },
+    "duration_ms": {
+      "type": ["integer", "null"],
+      "minimum": 1
+    },
+    "completion_ratio": {
+      "type": ["number", "null"],
+      "minimum": 0.0,
+      "maximum": 1.0
+    },
+    "rating_value": {
+      "type": ["integer", "null"],
+      "minimum": 1,
+      "maximum": 5,
+      "description": "Explicit user rating from 1 to 5. Required when event_type == 'rating'."
+    },
+    "client_seq": {
+      "type": ["integer", "null"],
+      "minimum": 0
+    },
+    "source_request_id": {
+      "type": ["string", "null"],
+      "minLength": 1
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "event_type": { "const": "rating" }
+        },
+        "required": ["event_type"]
+      },
+      "then": {
+        "required": ["rating_value"],
+        "properties": {
+          "rating_value": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "rating_value": {
+            "type": "null"
+          }
+        }
+      }
+    }
+  ]
+}

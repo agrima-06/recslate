@@ -1,0 +1,106 @@
+{
+  "type": "record",
+  "name": "ViewingEvent",
+  "namespace": "com.recslate.events",
+  "doc": "User viewing interaction event (play, pause, completion, rating). Invariant enforced by JSON Schema and ingest validator: when event_type == 'rating', rating_value MUST be a non-null integer in the inclusive range 1..5.",
+  "fields": [
+    {
+      "name": "event_id",
+      "type": "string",
+      "doc": "Globally unique event identifier (UUIDv4 or ULID) used for idempotency and deduplication."
+    },
+    {
+      "name": "event_type",
+      "type": {
+        "type": "enum",
+        "name": "ViewingEventType",
+        "symbols": ["play", "pause", "completion", "rating"]
+      },
+      "doc": "Type of user playback or rating interaction."
+    },
+    {
+      "name": "event_time",
+      "type": {
+        "type": "long",
+        "logicalType": "timestamp-millis"
+      },
+      "doc": "Client-observed UTC timestamp (epoch ms) when the interaction occurred."
+    },
+    {
+      "name": "ingest_time",
+      "type": {
+        "type": "long",
+        "logicalType": "timestamp-millis"
+      },
+      "doc": "Server-assigned UTC timestamp (epoch ms) when the event was accepted at ingest."
+    },
+    {
+      "name": "profile_id",
+      "type": "string",
+      "doc": "Unique viewer profile identifier."
+    },
+    {
+      "name": "title_id",
+      "type": "string",
+      "doc": "Catalog title identifier."
+    },
+    {
+      "name": "region",
+      "type": "string",
+      "doc": "ISO 3166-1 alpha-2 country/region code (e.g., US, GB, IN)."
+    },
+    {
+      "name": "maturity_rating",
+      "type": "string",
+      "doc": "Profile/content maturity tier (e.g., G, PG, PG-13, R, TV-MA, KIDS)."
+    },
+    {
+      "name": "session_id",
+      "type": ["null", "string"],
+      "default": null,
+      "doc": "Optional playback session identifier for ordering events within a single watch session."
+    },
+    {
+      "name": "device_type",
+      "type": ["null", "string"],
+      "default": null,
+      "doc": "Optional client device category (e.g., tv, mobile, web, tablet)."
+    },
+    {
+      "name": "position_ms",
+      "type": ["null", "long"],
+      "default": null,
+      "doc": "Optional playback position offset in milliseconds (>= 0)."
+    },
+    {
+      "name": "duration_ms",
+      "type": ["null", "long"],
+      "default": null,
+      "doc": "Optional total runtime of the title in milliseconds (> 0)."
+    },
+    {
+      "name": "completion_ratio",
+      "type": ["null", "double"],
+      "default": null,
+      "doc": "Optional fraction of title completed in [0.0, 1.0]."
+    },
+    {
+      "name": "rating_value",
+      "type": ["null", "int"],
+      "default": null,
+      "doc": "Optional explicit rating in 1..5. REQUIRED and MUST be an integer in 1..5 when event_type == 'rating' (Avro cannot express cross-field constraints natively; enforced by viewing_event.json and ingest validation)."
+    },
+    {
+      "name": "client_seq",
+      "type": ["null", "long"],
+      "default": null,
+      "doc": "Optional monotonic client sequence number for deterministic out-of-order tie-breaking."
+    },
+    {
+      "name": "source_request_id",
+      "type": ["null", "string"],
+      "default": null,
+      "doc": "Optional homepage request_id that originated this interaction for attribution."
+    }
+  ]
+}

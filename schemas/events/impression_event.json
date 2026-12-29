@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://recslate.local/schemas/events/impression_event.json",
+  "title": "ImpressionEvent",
+  "description": "Row-level homepage impression event emitted asynchronously by the serving API.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "request_id",
+    "profile_id",
+    "row_id",
+    "row_index",
+    "title_ids",
+    "model_version",
+    "is_fallback",
+    "event_time"
+  ],
+  "properties": {
+    "request_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Unique homepage serving request identifier."
+    },
+    "profile_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Unique viewer profile identifier."
+    },
+    "row_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Stable identifier for the rendered row/rail."
+    },
+    "row_index": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Zero-based vertical row position on the homepage."
+    },
+    "title_ids": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "Ordered list of catalog title IDs rendered in this row."
+    },
+    "model_version": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Version identifier of the model/policy that produced the row."
+    },
+    "is_fallback": {
+      "type": "boolean",
+      "description": "True when served from a degraded or cold-start fallback path."
+    },
+    "event_time": {
+      "type": "string",
+      "format": "date-time",
+      "description": "UTC RFC 3339 / ISO-8601 timestamp when the homepage response was served."
+    },
+    "fallback_reason": {
+      "type": ["string", "null"],
+      "minLength": 1,
+      "description": "Optional reason when is_fallback is true (e.g., cold_start, redis_outage, ranker_timeout, feature_timeout, degraded_mode, deleted_profile)."
+    },
+    "cache_status": {
+      "type": ["string", "null"],
+      "enum": ["hit", "miss", "stale_hit", "bypass", "unavailable", null],
+      "description": "Optional homepage cache status observed for this request."
+    }
+  }
+}

@@ -1,0 +1,73 @@
+{
+  "type": "record",
+  "name": "ImpressionEvent",
+  "namespace": "com.recslate.events",
+  "doc": "Row-level homepage impression event emitted asynchronously by the serving API. Logs one record per rendered row containing title_ids[] to reduce online write amplification vs per-title logging.",
+  "fields": [
+    {
+      "name": "request_id",
+      "type": "string",
+      "doc": "Unique homepage serving request identifier."
+    },
+    {
+      "name": "profile_id",
+      "type": "string",
+      "doc": "Unique viewer profile identifier."
+    },
+    {
+      "name": "row_id",
+      "type": "string",
+      "doc": "Stable identifier for the rendered row/rail (e.g., continue_watching, top_picks_us)."
+    },
+    {
+      "name": "row_index",
+      "type": "int",
+      "doc": "Zero-based vertical position of the row on the homepage (>= 0)."
+    },
+    {
+      "name": "title_ids",
+      "type": {
+        "type": "array",
+        "items": "string"
+      },
+      "doc": "Ordered list of catalog title IDs displayed in this row."
+    },
+    {
+      "name": "model_version",
+      "type": "string",
+      "doc": "Version identifier of the ranking/candidate model that produced this row."
+    },
+    {
+      "name": "is_fallback",
+      "type": "boolean",
+      "doc": "True if the row was served from a degraded or cold-start fallback path."
+    },
+    {
+      "name": "event_time",
+      "type": {
+        "type": "long",
+        "logicalType": "timestamp-millis"
+      },
+      "doc": "UTC timestamp (epoch ms) when the homepage response was served."
+    },
+    {
+      "name": "fallback_reason",
+      "type": ["null", "string"],
+      "default": null,
+      "doc": "Optional reason when is_fallback is true (e.g., cold_start, redis_outage, ranker_timeout, feature_timeout, degraded_mode, deleted_profile)."
+    },
+    {
+      "name": "cache_status",
+      "type": [
+        "null",
+        {
+          "type": "enum",
+          "name": "CacheStatus",
+          "symbols": ["hit", "miss", "stale_hit", "bypass", "unavailable"]
+        }
+      ],
+      "default": null,
+      "doc": "Optional cache outcome observed when serving this homepage request."
+    }
+  ]
+}

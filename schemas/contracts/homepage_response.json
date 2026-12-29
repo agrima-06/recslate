@@ -1,0 +1,100 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://recslate.local/schemas/contracts/homepage_response.json",
+  "title": "HomepageResponse",
+  "description": "API contract for the personalized homepage response returned by services/serving.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["rows", "metadata"],
+  "properties": {
+    "rows": {
+      "type": "array",
+      "description": "Ordered list of homepage recommendation rows (rails).",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["row_id", "row_index", "title", "title_ids"],
+        "properties": {
+          "row_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Stable identifier for the row."
+          },
+          "row_index": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Zero-based vertical display position."
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Human-readable row heading shown in the client UI."
+          },
+          "title_ids": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "Ordered catalog title IDs in the row."
+          },
+          "row_type": {
+            "type": ["string", "null"],
+            "description": "Optional generator/policy category (e.g., personalized, continue_watching, popular_fallback)."
+          },
+          "is_fallback": {
+            "type": "boolean",
+            "description": "Optional per-row fallback indicator."
+          }
+        }
+      }
+    },
+    "metadata": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["cache_status", "fallback", "model_version", "latency_ms"],
+      "properties": {
+        "request_id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Optional correlation ID matching emitted impression_event.request_id."
+        },
+        "cache_status": {
+          "type": "string",
+          "enum": ["hit", "miss", "stale_hit", "bypass", "unavailable"],
+          "description": "Homepage cache outcome for this request."
+        },
+        "fallback": {
+          "type": "boolean",
+          "description": "True if any degradation or cold-start fallback path was used."
+        },
+        "fallback_reason": {
+          "type": ["string", "null"],
+          "minLength": 1,
+          "description": "Optional reason when fallback is true."
+        },
+        "degradation_tier": {
+          "type": ["string", "null"],
+          "enum": ["T0", "T1", "T2", "T3", "T4", "T5", null],
+          "description": "Optional degradation ladder tier from docs/01-architecture.md."
+        },
+        "model_version": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Identifier of the ranking model/policy version used."
+        },
+        "latency_ms": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Observed server-side request latency in milliseconds."
+        },
+        "generated_at": {
+          "type": ["string", "null"],
+          "format": "date-time",
+          "description": "Optional RFC 3339 / ISO-8601 UTC timestamp when this slate was generated."
+        }
+      }
+    }
+  }
+}

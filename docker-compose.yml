@@ -1,0 +1,53 @@
+# Local development infrastructure for recslate (macOS / Docker Compose).
+#
+# Unit-test fallback (no Docker required):
+#   Local unit and contract tests run against an in-memory relational database
+#   (`sqlite:///:memory:`) and an in-memory fake-cache implementation so tests
+#   stay fast, deterministic, and isolated from Docker services.
+#
+# Production Redis separation note:
+#   This local file runs a single Redis instance for convenience with
+#   `--maxmemory-policy noeviction`. In production, keep evictable homepage
+#   caches (`allkeys-lru`) strictly isolated from non-cache state such as
+#   deletion fences, tombstones, and idempotency markers (`noeviction` + AOF).
+#   See docs/02-capacity-and-caching.md for details.
+
+services:
+  redis:
+    image: redis:7.2-alpine
+    container_name: recslate-redis
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 3s
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: recslate-postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-recslate}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-recslate}
+      POSTGRES_DB: ${POSTGRES_DB:-recslate}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-recslate} -d ${POSTGRES_DB:-recslate}"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+    restart: unless-stopped
+
+volumes:
+  redis_data:
+  postgres_data:
