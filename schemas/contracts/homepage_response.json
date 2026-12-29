@@ -84,6 +84,16 @@
           "minLength": 1,
           "description": "Identifier of the ranking model/policy version used."
         },
+        "feature_version": {
+          "type": ["string", "null"],
+          "minLength": 1,
+          "description": "Optional identifier of the feature schema version used (e.g., v1)."
+        },
+        "suppressed_duplicates": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Optional count of duplicate titles suppressed across homepage rows."
+        },
         "latency_ms": {
           "type": "number",
           "minimum": 0,
