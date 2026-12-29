@@ -414,6 +414,14 @@ class HomepageService:
 
     def ingest_event(self, payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
         result = self.ingestor.ingest_event(payload)
+        if result.status == "accepted":
+            profile_id = str(payload.get("profile_id", ""))
+            if profile_id:
+                try:
+                    self.online_cache.delete_by_pattern(f"hp:v1:*:*:*:*:{profile_id}")
+                except Exception:
+                    # Event ingest must succeed even if cache invalidation fails.
+                    pass
         status_code = 400 if result.status == "invalid" else 202
         return status_code, {
             "event_id": result.event_id,
@@ -423,6 +431,20 @@ class HomepageService:
             "partition_key": result.partition_key,
             "errors": result.errors,
         }
+
+    def demo_profiles(self) -> list[dict[str, Any]]:
+        """Return curated representative profiles (power_user, kids, cold_start) for the web demo."""
+        selected: list[dict[str, Any]] = []
+        for cohort in ("power_user", "kids", "cold_start"):
+            match = next(
+                (p for p in self.profiles_by_id.values() if p.get("cohort") == cohort),
+                None,
+            )
+            if match is not None:
+                selected.append(dict(match))
+        if not selected:
+            selected = [dict(p) for p in list(self.profiles_by_id.values())[:3]]
+        return selected
 
     def delete_profile(
         self,

@@ -1,174 +1,179 @@
 # recslate
 
-**recslate** is a Netflix-inspired homepage recommendation system designed to run locally on macOS via Docker and Python, while being sized mathematically for **20M daily active profiles**, **200M homepage requests/day**, and **1B viewing events/day**.
+**A Netflix-inspired homepage recommendation engine built for production discipline — runnable locally with pure Python stdlib.**
 
-Core logic, HTTP serving (`http.server` fallback), offline evaluation, load testing, chaos drills, and unit tests run with **pure Python stdlib** (no mandatory third-party ML, load-test, or web framework installs required), alongside optional adapters for **FastAPI**, **Redis**, and **Postgres**.
+`recslate` implements the full lifecycle of a multi-row homepage recommender: schema-validated event ingestion, watermarked deduplication, fence-first GDPR/CCPA deletion cascades, versioned `v1` point-in-time features, two-stage candidate generation and ranking, SWR cache-aside serving with a circuit breaker, offline evaluation & drift checks, load testing, chaos drills, and a calm minimalist web demo UI.
 
-## Status & Scope
+Designed mathematically for **20M daily active profiles**, **200M homepage requests/day**, and **1B viewing events/day**, while running on macOS in seconds with **zero mandatory third-party dependencies** (plus optional adapters for **FastAPI**, **Redis**, and **Postgres**).
 
-- **Phase 1 (complete):** Repository scaffold, Docker Compose infra (Redis + Postgres), Avro & JSON Schemas, architecture/capacity/failure docs.
-- **Phase 2 (complete):** Viewing-event validator, idempotent SQLite/Postgres storage, fake/Redis cache adapters, watermark & fencing ingest pipeline, fence-first GDPR/CCPA deletion cascade & audit log, synthetic catalog/profile seeder (1,000 titles / 20,000 profiles), and event simulator.
-- **Phase 3 (complete):** Versioned `v1` offline/online feature store with point-in-time joins (`event_time < as_of_time`) and freshness tracker, multi-source candidate generation, pure-Python trainable logistic-regression Stage-2 ranker with timeout/error hooks, hard regional & kids/maturity policy filters, and 5-row homepage assembly with cross-row duplicate suppression.
-- **Phase 4 (complete):** `HomepageService` orchestration, versioned cache-aside + soft/hard TTL (SWR), Stage-2 circuit breaker, graceful `T0`–`T5` degradation, row-level `impression_event` logging, stdlib HTTP server + optional FastAPI adapter, and observability headers.
-- **Phase 5 (complete):** Offline recommendation quality evaluation & drift detection (`services/eval/`), stdlib load-test harness (`scripts/load_test.py`), repeatable chaos drills (`scripts/chaos_drill.py`), unit tests (`tests/test_eval_and_chaos.py`), and local measured in-process benchmark table in [`docs/01-architecture.md`](docs/01-architecture.md).
+---
 
-> **Estimates vs measured numbers:** The 20M / 200M / 1B capacity figures are **exercise estimates**. Local in-process measurements from `make loadtest` / `make chaos` are recorded separately in [`docs/01-architecture.md`](docs/01-architecture.md) and do not include networked Redis/Postgres overhead. Offline quality reports (`make eval`) are kept strictly separate from service latency reports.
+## Architecture
+
+```mermaid
+flowchart LR
+    Client["Client App (TV / Mobile / Web Demo)"] --> Edge["Edge / API Gateway"]
+    Edge --> Serving["Serving API (services/serving)"]
+
+    subgraph OnlinePath["Online Serving Path (target p95 < 200 ms)"]
+        Serving --> Fence["Deletion Fence & Idempotency Store (dedicated noeviction Redis / DB)"]
+        Serving --> L2Cache["Homepage Cache (Redis L2, versioned keys, SWR)"]
+        Serving --> Features["Online Feature Store (Redis / Postgres)"]
+        Serving --> Stage1["Stage-1 Candidate Gen (multi-source fan-out)"]
+        Stage1 --> Filter["Eligibility, Region & Maturity Filter"]
+        Filter --> Stage2["Stage-2 Ranker (deadline-aware scoring)"]
+        Stage2 --> Assemble["Row Assembler & Diversity Rules"]
+        Serving --> Fallback["Precomputed Popular Rails (L1 RAM + Redis)"]
+    end
+
+    Serving -. "async emit" .-> Bus["Event Bus (Kafka / local queue)"]
+    Client -- "viewing_event" --> Ingest["Ingest Service (services/ingest)"]
+    Ingest --> Bus
+
+    subgraph NearlineOffline["Nearline & Offline Training Path"]
+        Bus --> FeaturePipe["Nearline Feature Updater (services/features)"]
+        FeaturePipe --> Features
+        Bus --> Lake["Event Lake (Parquet / object store)"]
+        Lake --> AntiJoin["Deletion Anti-Join & Dedupe"]
+        AntiJoin --> Train["Offline Training & Eval (services/recommender, services/eval)"]
+        Train --> Registry["Model & Artifact Registry (versioned)"]
+        Registry --> Stage1
+        Registry --> Stage2
+        Registry --> Fallback
+    end
+
+    Ingest --> Ledger["Deletion Ledger & Tombstones (Postgres)"]
+    Ledger --> Fence
+    Ledger --> AntiJoin
+```
+
+Deep-dive docs:
+- [`docs/01-architecture.md`](docs/01-architecture.md) — serving/training topology, `p95 < 200 ms` latency budget, degradation ladder (`T0`–`T5`), benchmark table.
+- [`docs/02-capacity-and-caching.md`](docs/02-capacity-and-caching.md) — 20M/200M/1B throughput math, impression write amplification, Redis sizing, versioned keys, and why `allkeys-lru` must not share an instance with deletion fences.
+- [`docs/03-failure-walkthrough.md`](docs/03-failure-walkthrough.md) — Redis outage, Stage-2 timeout, duplicate/late/out-of-order events, and GDPR/CCPA deletion cascade.
+
+---
 
 ## Requirements Coverage (F1–F6 & N1–N5)
 
-| ID | Category | Requirement | Status | Artifacts / Modules |
+| ID | Category | Requirement | Status | Primary Modules |
 | --- | --- | --- | --- | --- |
-| **F1** | Functional | Multi-row personalized homepage serving (candidates, Stage-2 ranking, row assembly) | **Complete** | `services/recommender/`, `services/serving/`, `schemas/contracts/homepage_response.json` |
-| **F2** | Functional | Viewing event ingestion (`play`, `pause`, `completion`, `rating` with `rating_value` 1–5 rule) | **Complete** | `services/ingest/`, `POST /v1/events` |
-| **F3** | Functional | Impression logging per rendered row for attribution, eval, and training | **Complete** | `services/serving/impressions.py`, `services/eval/`, `schemas/events/impression_event.*` |
-| **F4** | Functional | Nearline/online profile feature updates from validated viewing events | **Complete** | `services/features/store.py`, `tests/test_features.py` |
-| **F5** | Functional | Cold-start & regional/maturity-safe popular fallback rails | **Complete** | `services/recommender/candidates.py`, `services/serving/service.py` |
-| **F6** | Functional | GDPR/CCPA profile deletion cascade (ledger → tombstone → purge → ingest fence → retrain anti-join) | **Complete** | `services/ingest/deletion.py`, `POST /v1/profiles/{profile_id}/delete`, `scripts/chaos_drill.py` |
-| **N1** | Non-Functional | p95 homepage latency budget `< 200 ms` (separate cache-hit & cache-miss budgets) | **Complete (local in-process measured)** | `docs/01-architecture.md`, `scripts/load_test.py` |
-| **N2** | Non-Functional | Throughput & storage sized for 20M profiles / 200M req / 1B events per day | **Complete (exercise math + 1k/20k seed)** | `docs/02-capacity-and-caching.md`, `scripts/seed_catalog.py` |
-| **N3** | Non-Functional | Availability & explicit degradation ladder under Redis/ranker faults | **Complete (breaker + T0–T5 + chaos drills)** | `services/serving/circuit_breaker.py`, `scripts/chaos_drill.py` |
-| **N4** | Non-Functional | Deduplication, late, and out-of-order viewing event resilience | **Complete** | `services/ingest/pipeline.py`, `tests/test_idempotency.py`, `scripts/chaos_drill.py` |
-| **N5** | Non-Functional | Privacy, versioned cache/model/feature keys, and reproducible contracts | **Complete** | `hp:v1:{model}:{feature}:{region}:{maturity}:{profile}`, `services/eval/`, `schemas/` |
+| **F1** | Functional | Multi-row personalized homepage serving (5 rows, cross-row dedupe) | ✅ Complete | `services/recommender/`, `services/serving/`, `web-demo/` |
+| **F2** | Functional | Viewing event ingestion (`play`, `pause`, `completion`, `rating` 1–5) | ✅ Complete | `services/ingest/validation.py`, `pipeline.py`, `POST /v1/events` |
+| **F3** | Functional | Row-level impression logging for attribution & offline eval | ✅ Complete | `services/serving/impressions.py`, `schemas/events/impression_event.*` |
+| **F4** | Functional | Versioned `v1` batch/session features & freshness tracking | ✅ Complete | `services/features/store.py` |
+| **F5** | Functional | Cold-start user fallback & newly added title exposure | ✅ Complete | `services/recommender/candidates.py`, `services/serving/service.py` |
+| **F6** | Functional | GDPR/CCPA deletion cascade (fence → purge → tombstone → audit → anti-join) | ✅ Complete | `services/ingest/deletion.py`, `POST /v1/profiles/{profile_id}/delete` |
+| **N1** | Non-Functional | `p95 < 200 ms` budget, SWR caching & latency headers | ✅ Complete | `services/serving/service.py`, `scripts/load_test.py` |
+| **N2** | Non-Functional | Mathematical sizing for 20M profiles / 200M req / 1B events/day | ✅ Complete | `docs/02-capacity-and-caching.md`, `scripts/seed_catalog.py` |
+| **N3** | Non-Functional | Availability & `T0`–`T5` degradation ladder + circuit breaker | ✅ Complete | `services/serving/circuit_breaker.py`, `scripts/chaos_drill.py` |
+| **N4** | Non-Functional | Deduplication, late/out-of-order watermarks & quarantine | ✅ Complete | `services/ingest/pipeline.py`, `tests/test_idempotency.py` |
+| **N5** | Non-Functional | Privacy, hard maturity/region gates, versioned keys & drift checks | ✅ Complete | `services/recommender/policy.py`, `services/eval/`, `schemas/` |
 
-## Serving API Overview (Phase 4)
+---
 
-| Method | Path | Purpose | Status Codes |
-| --- | --- | --- | --- |
-| `GET` | `/v1/homepage?profile_id=...&region=...` | Serves 5-row homepage (`homepage_response.json`), runs SWR cache-aside, circuit breaker, deletion bypass, and emits row-level impressions | `200`, `400` |
-| `POST` | `/v1/events` | Validates and ingests a `viewing_event` idempotently (watermarks + deletion fence) | `202`, `400` |
-| `POST` | `/v1/profiles/{profile_id}/delete` | Executes fence-first GDPR/CCPA deletion cascade and returns audit record | `200`, `400` |
-| `GET` | `/health` | Service health, cache probe, ingest metrics, impression count, SWR refresh count, and circuit-breaker snapshot | `200` |
+## Quickstart
 
-**Response headers (`/v1/homepage`):** `X-Latency-Ms`, `X-Cache-Status` (`hit`/`stale`/`miss`/`bypass`), `X-Fallback-Used`, `X-Model-Version`, `X-Feature-Version`.
-
-## Capacity Assumptions (Exercise Estimates — Not Measured Benchmarks)
-
-Full derivations live in [`docs/02-capacity-and-caching.md`](docs/02-capacity-and-caching.md).
-
-| Metric | Daily Volume | Average Rate | Peak Rate (3× diurnal) | Notes |
-| --- | ---: | ---: | ---: | --- |
-| Active profiles (DAU) | 20M | — | — | Assumed unique profiles/day |
-| Homepage requests | 200M | ~2,315 req/s | ~6,944 req/s | ~10 req/profile/day |
-| Viewing events | 1B | ~11,574 events/s | ~34,722 events/s | ~50 events/profile/day (~350 B/event → ~350 GB/day raw) |
-| Impression events (1 per row, 10 rows/req) | 2B | ~23,148 events/s | ~69,444 events/s | 10× request write amplification (~450 B/event → ~900 GB/day raw) |
-| Exploded title impressions (15 titles/row) | 30B | ~347,222 rows/s | ~1,041,667 rows/s | Lakehouse fan-out only; avoided on online bus |
-| Combined raw event ingress | ~1.25 TB/day | ~14.5 MB/s | ~43.4 MB/s | Uncompressed JSON; ~312 GB/day w/ ~4:1 compression |
-| Cache-miss serving QPS (15–20% miss) | 30M–40M | ~347–463 req/s | ~1,042–1,389 req/s | Hits Stage-1 + Stage-2 pipeline |
-| Homepage cache working set (compressed ~2 KB) | 4M hot / 20M DAU | — | — | ~8 GB raw hot (~12–16 GB w/ overhead); ~40 GB full DAU |
-| Feature working set (~2 KB/profile) | 20M DAU | — | — | ~40 GB raw (~60–80 GB w/ Redis overhead) |
-
-## Repository Layout
-
-```text
-recslate/
-├── README.md
-├── Makefile
-├── docker-compose.yml
-├── .gitignore
-├── docs/
-│   ├── 01-architecture.md
-│   ├── 02-capacity-and-caching.md
-│   └── 03-failure-walkthrough.md
-├── schemas/
-│   ├── events/
-│   │   ├── viewing_event.avsc
-│   │   ├── viewing_event.json
-│   │   ├── impression_event.avsc
-│   │   └── impression_event.json
-│   └── contracts/
-│       └── homepage_response.json
-├── services/
-│   ├── ingest/
-│   │   ├── __init__.py
-│   │   ├── cache.py
-│   │   ├── deletion.py
-│   │   ├── pipeline.py
-│   │   ├── storage.py
-│   │   └── validation.py
-│   ├── features/
-│   │   ├── __init__.py
-│   │   └── store.py
-│   ├── recommender/
-│   │   ├── __init__.py
-│   │   ├── candidates.py
-│   │   ├── pipeline.py
-│   │   ├── policy.py
-│   │   └── ranker.py
-│   ├── serving/
-│   │   ├── __init__.py
-│   │   ├── api.py
-│   │   ├── circuit_breaker.py
-│   │   ├── impressions.py
-│   │   └── service.py
-│   └── eval/
-│       ├── __init__.py
-│       └── evaluate_recommendations.py
-├── scripts/
-│   ├── seed_catalog.py
-│   ├── simulate_events.py
-│   ├── load_test.py
-│   └── chaos_drill.py
-├── tests/
-│   ├── test_idempotency.py
-│   ├── test_deletion_cascade.py
-│   ├── test_features.py
-│   ├── test_recommender.py
-│   ├── test_serving.py
-│   └── test_eval_and_chaos.py
-└── web-demo/
-    └── .gitkeep
-```
-
-## Quickstart (All Core Phases 1–5)
-
-### Run tests (zero external deps, no Docker required)
+Prerequisites: **Python 3.11+** (tested on Python 3.14.6). Docker Desktop/Colima is optional for Redis/Postgres.
 
 ```bash
+# 1. Run full unit & integration test suite (no Docker or external deps)
 make test
-# Or directly:
-pytest -q                                # if pytest is installed
-python3 -m unittest discover -s tests -v # stdlib fallback
-```
 
-### Offline evaluation, load test, chaos drills, and simulation
+# 2. Launch the minimalist web demo + serving API (http://127.0.0.1:8000)
+make demo
 
-```bash
-# Offline quality report (NDCG@K, Recall@K, CTR proxy, coverage, drift)
+# 3. Run offline quality evaluation & freshness-lag drift report
 make eval
-python3 services/eval/evaluate_recommendations.py --num-titles 300 --num-profiles 60 --k 10
 
-# Service latency & throughput load test (cache_hit, cache_miss, mixed)
+# 4. Run local service latency load test (cache_hit, cache_miss, mixed)
 make loadtest
-python3 scripts/load_test.py --scenario all --requests-per-scenario 200
-# Optional live HTTP target:
-python3 scripts/load_test.py --url http://127.0.0.1:8000 --requests-per-scenario 100
 
-# Repeatable chaos drills (T4 Redis outage, T2 ranker timeout, dup/late events, deletion fence)
+# 5. Run repeatable chaos drills (T4, T2, dup/late events, deletion fence)
 make chaos
 
-# Synthetic catalog/profile seed + event stream simulation
+# 6. Seed 1,000 titles & 20,000 profiles + simulate viewing events
 make sim
 ```
 
-### Run local serving API (stdlib `http.server`)
-
-```bash
-python3 -m services.serving.api --host 127.0.0.1 --port 8000
-curl -i "http://127.0.0.1:8000/v1/homepage?profile_id=prof-000001&region=US"
-curl "http://127.0.0.1:8000/health"
-```
-
-### Optional local Docker infra (Redis 7.2 + Postgres 16)
+Optional Docker Compose infrastructure (Redis `7.2-alpine` + Postgres `16-alpine`):
 
 ```bash
 make up
 make down
 ```
 
-## Planned Extension: Pro Reliability & Replay Kit
+### Interactive Demo UI (`web-demo/`)
 
-A planned companion extension—the **Pro Reliability & Replay Kit**—will build on these schemas, ingest fences, versioned features, SWR serving layer, impression logs, and chaos drills with deterministic event-log replay, shadow-traffic diffing, deletion-cascade verification suites, and production-grade telemetry exporters.
+Served directly from the stdlib API server at `http://127.0.0.1:8000/` (zero build step, zero CORS issues):
+- **Light-first editorial design** with a persisted dark mode toggle.
+- **Profile & Region Switcher:** jump between *Power User*, *Kids Profile* (hard `≤ PG` cap), *Cold-Start*, and regional overrides (`US`, `IN`, `GB`, `CA`, `DE`, `JP`, `BR`, `AU`).
+- **Live Event Actions:** trigger *Play*, *Complete*, and *Rate 5★* (`POST /v1/events`) or *Delete History* (`POST /v1/profiles/{profile_id}/delete`) and watch homepage rows update immediately.
+- **System Inspector Drawer:** inspect `X-Cache-Status`, `X-Latency-Ms`, `X-Fallback-Used`, `X-Model-Version`, `X-Feature-Version`, `degradation_tier`, `fallback_reason`, and `suppressed_duplicates`.
+
+---
+
+## Measured Local Results vs. Production Exercise Estimates
+
+> These two tables serve distinct purposes and must not be conflated.
+
+### A. Local In-Process Measurements (Actual, 2026-12-30)
+
+Measured via `make loadtest` / `make eval` / `make chaos` on macOS (Python 3.14.6, `sqlite:///:memory:` + `InMemoryFakeCache`, 1,000 synthetic titles, 200 req/scenario — **no network/Redis/Postgres latency included**):
+
+| Scenario | RPS | Hit Rate | p50 (ms) | p95 (ms) | p99 (ms) | Error Rate |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Cache Hit (`hp:v1:...`) | 28,886.9 | 100.0% | 0.033 | 0.039 | 0.047 | 0.0% |
+| Cache Miss (Stage-1 + Stage-2) | 165.3 | 0.0% | 5.716 | 7.307 | 8.946 | 0.0% |
+| Mixed (60% hit / 20% SWR stale / 20% miss) | 843.7 | 80.0% | 0.037 | 5.875 | 6.063 | 0.0% |
+
+- **Offline quality (`make eval`, 300 titles / 60 profiles / `k=10`):** `logreg-v1` achieved `NDCG@10 = 0.0701` and `Recall@10 = 0.1417` vs. popular baseline `NDCG@10 = 0.0600` and `Recall@10 = 0.1250` (`catalog_coverage = 65.0%`, `cold_start_title_share = 25.5%`, drift flagged on `7200s` freshness lag).
+- **Chaos drills (`make chaos`):** **4/4 passed** (`redis_outage_t4`, `ranker_timeout_t2`, `duplicate_and_late_events`, `deletion_cascade_and_fence`), with `kids_safe = true` verified under fallback.
+
+### B. Production Sizing Assumptions (Exercise Estimates — Not Benchmarks)
+
+Full derivations in [`docs/02-capacity-and-caching.md`](docs/02-capacity-and-caching.md):
+
+| Metric | Daily Volume | Average Rate | Peak (3× diurnal) | Notes |
+| --- | ---: | ---: | ---: | --- |
+| Active profiles (DAU) | 20M | — | — | Assumed unique profiles/day |
+| Homepage requests | 200M | ~2,315 req/s | ~6,944 req/s | ~10 req/profile/day |
+| Viewing events | 1B | ~11,574 events/s | ~34,722 events/s | ~350 GB/day raw JSON |
+| Row-level impressions (10 rows/req) | 2B | ~23,148 events/s | ~69,444 events/s | 15× reduction vs. per-title logging (~900 GB/day raw) |
+| Homepage cache working set (compressed) | 4M hot / 20M DAU | — | — | ~12–16 GB hot / ~60–80 GB full DAU w/ overhead |
+| Online feature working set | 20M DAU | — | — | ~60–80 GB w/ Redis overhead |
+
+---
+
+## Repository Layout
+
+```text
+recslate/
+├── docs/                  # Architecture, capacity math, failure walkthroughs
+├── schemas/               # Avro (.avsc) & JSON Schema event/API contracts
+├── services/
+│   ├── ingest/            # Validation, idempotent SQLite/Postgres store, watermarks, deletion cascade
+│   ├── features/          # Versioned v1 batch/session features, PIT joins, freshness tracker
+│   ├── recommender/       # Policy filters, 4-source candidates, trainable logreg ranker, 5-row assembler
+│   ├── serving/           # SWR cache-aside, circuit breaker, impressions, stdlib HTTP + FastAPI adapter
+│   └── eval/              # NDCG@K, Recall@K, CTR proxy, coverage, PSI/mean-shift drift report
+├── scripts/               # Seed catalog (1k/20k), simulator, load test, chaos drills
+├── tests/                 # 35+ stdlib unittest/pytest suites (no Docker required)
+├── web-demo/              # Minimalist light-first editorial demo UI (HTML/CSS/JS)
+├── docker-compose.yml     # Optional local Redis 7.2 + Postgres 16
+└── Makefile               # test, demo, eval, loadtest, chaos, sim, up, down
+```
+
+---
+
+## Pro Reliability & Replay Kit (Planned Paid Extension)
+
+A planned commercial companion extension—the **Pro Reliability & Replay Kit**—builds on `recslate`'s contracts and architecture for teams operating recommenders in production:
+- **Deterministic Event-Log Replay:** time-travel replay of Kafka/JSONL streams against candidate model versions with diff reports.
+- **Shadow-Traffic & Canary Verification:** automated parity checks across row diversity, policy leaks, latency tails, and score drift.
+- **Compliance & Deletion Certification Suite:** multi-store purge verification, SLA countdown tracking, and regulator-ready audit exports.
+- **CI Chaos Pack & Telemetry Exporters:** OpenTelemetry/Prometheus dashboards and automated fault-injection gates for `T0`–`T5` degradation tiers.
 
 ## License
 
-This project is released under the **MIT License**.
+Released under the **MIT License**.

@@ -1,4 +1,4 @@
-.PHONY: up down test sim loadtest chaos eval
+.PHONY: up down test sim loadtest chaos eval demo
 
 up:
 	docker compose up -d
@@ -25,3 +25,7 @@ loadtest:
 
 chaos:
 	python3 scripts/chaos_drill.py
+
+demo:
+	@echo "Starting recslate web demo + serving API on http://127.0.0.1:8000 ..."
+	python3 -m services.serving.api --host 127.0.0.1 --port 8000

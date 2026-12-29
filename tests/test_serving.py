@@ -331,6 +331,65 @@ class TestServingService(unittest.TestCase):
         status, _, _ = _request("GET", "/v1/unknown")
         self.assertEqual(status, 404)
 
+    def test_web_demo_static_routes_and_metadata_endpoints(self) -> None:
+        handler_cls = create_http_handler(self.service)
+
+        class _FakeSocket:
+            def __init__(self, raw_request: bytes) -> None:
+                self._rfile = io.BytesIO(raw_request)
+                self._wfile = io.BytesIO()
+
+            def makefile(self, mode: str, *args, **kwargs):
+                return self._rfile if "r" in mode else self._wfile
+
+            def sendall(self, data: bytes) -> None:
+                self._wfile.write(data)
+
+            def get_response_bytes(self) -> bytes:
+                return self._wfile.getvalue()
+
+        def _raw_get(path: str) -> tuple[int, dict[str, str], bytes]:
+            raw_req = f"GET {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n".encode("utf-8")
+            sock = _FakeSocket(raw_req)
+            handler_cls(sock, ("127.0.0.1", 0), None)  # type: ignore[arg-type]
+
+            class _BytesSock:
+                def __init__(self, data: bytes) -> None:
+                    self._bio = io.BytesIO(data)
+
+                def makefile(self, mode: str, *args, **kwargs):
+                    return self._bio
+
+            resp = http.client.HTTPResponse(_BytesSock(sock.get_response_bytes()))  # type: ignore[arg-type]
+            resp.begin()
+            return resp.status, dict(resp.getheaders()), resp.read()
+
+        status, hdrs, body = _raw_get("/")
+        self.assertEqual(status, 200)
+        self.assertIn("text/html", hdrs.get("Content-Type", ""))
+        self.assertIn(b"recslate", body)
+        self.assertIn(b"System Inspector", body)
+
+        status, hdrs, _ = _raw_get("/static/styles.css")
+        self.assertEqual(status, 200)
+        self.assertIn("text/css", hdrs.get("Content-Type", ""))
+
+        status, hdrs, _ = _raw_get("/static/app.js")
+        self.assertEqual(status, 200)
+        self.assertIn("javascript", hdrs.get("Content-Type", ""))
+
+        # Path traversal must be rejected.
+        status, _, _ = _raw_get("/static/../README.md")
+        self.assertEqual(status, 404)
+
+        status, _, body = _raw_get("/v1/catalog")
+        self.assertEqual(status, 200)
+        self.assertIn("titles", json.loads(body.decode("utf-8")))
+
+        status, _, body = _raw_get("/v1/profiles")
+        self.assertEqual(status, 200)
+        self.assertIn("profiles", json.loads(body.decode("utf-8")))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>recslate — Editorial Homepage Demo</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="wordmark">recslate</span>
+      <span class="tagline">Homepage Recommendation Engine · Local Demo</span>
+    </div>
+    <div class="topbar-actions">
+      <button id="inspector-toggle" class="btn btn-subtle" type="button" aria-expanded="false" aria-controls="inspector-drawer">
+        System Inspector
+      </button>
+      <button id="theme-toggle" class="btn btn-subtle" type="button" aria-label="Toggle color theme">
+        Dark
+      </button>
+    </div>
+  </header>
+
+  <section class="controls" aria-label="Profile and region controls">
+    <div class="control-group">
+      <span class="control-label">Profile</span>
+      <div class="segmented" role="group" aria-label="Quick-select profile">
+        <button class="seg-btn active" type="button" data-cohort="power_user">Power User</button>
+        <button class="seg-btn" type="button" data-cohort="kids">Kids Profile</button>
+        <button class="seg-btn" type="button" data-cohort="cold_start">Cold-Start</button>
+      </div>
+    </div>
+
+    <div class="control-group">
+      <label class="control-label" for="region-select">Region</label>
+      <select id="region-select" class="select">
+        <option value="US">US — United States</option>
+        <option value="IN">IN — India</option>
+        <option value="GB">GB — United Kingdom</option>
+        <option value="CA">CA — Canada</option>
+        <option value="DE">DE — Germany</option>
+        <option value="JP">JP — Japan</option>
+        <option value="BR">BR — Brazil</option>
+        <option value="AU">AU — Australia</option>
+      </select>
+    </div>
+
+    <div class="control-group control-actions">
+      <button id="refresh-btn" class="btn btn-subtle" type="button">Refresh</button>
+      <button id="delete-btn" class="btn btn-danger" type="button">Delete History</button>
+    </div>
+  </section>
+
+  <div id="status-banner" class="banner hidden" role="status" aria-live="polite"></div>
+
+  <div class="workspace">
+    <main id="rows-container" class="rows" aria-live="polite">
+      <p class="empty-state">Loading recommendations…</p>
+    </main>
+
+    <aside id="inspector-drawer" class="inspector hidden" aria-label="System Inspector">
+      <div class="inspector-head">
+        <h2>System Inspector</h2>
+        <button id="inspector-close" class="btn-icon" type="button" aria-label="Close inspector">×</button>
+      </div>
+      <p class="inspector-note">Live metadata from the latest <code>GET /v1/homepage</code> response.</p>
+
+      <dl class="metrics-grid">
+        <div class="metric">
+          <dt>X-Cache-Status</dt>
+          <dd id="m-cache-status">—</dd>
+        </div>
+        <div class="metric">
+          <dt>X-Latency-Ms</dt>
+          <dd id="m-latency-ms">—</dd>
+        </div>
+        <div class="metric">
+          <dt>X-Fallback-Used</dt>
+          <dd id="m-fallback-used">—</dd>
+        </div>
+        <div class="metric">
+          <dt>Degradation Tier</dt>
+          <dd id="m-tier">—</dd>
+        </div>
+        <div class="metric">
+          <dt>X-Model-Version</dt>
+          <dd id="m-model-version">—</dd>
+        </div>
+        <div class="metric">
+          <dt>X-Feature-Version</dt>
+          <dd id="m-feature-version">—</dd>
+        </div>
+        <div class="metric">
+          <dt>Suppressed Dupes</dt>
+          <dd id="m-suppressed">—</dd>
+        </div>
+        <div class="metric">
+          <dt>Fallback Reason</dt>
+          <dd id="m-fallback-reason">none</dd>
+        </div>
+      </dl>
+
+      <div class="inspector-meta">
+        <div class="meta-line"><span>Profile ID</span><code id="m-profile-id">—</code></div>
+        <div class="meta-line"><span>Maturity Ceiling</span><code id="m-maturity">—</code></div>
+        <div class="meta-line"><span>Request ID</span><code id="m-request-id">—</code></div>
+      </div>
+
+      <div class="inspector-log">
+        <h3>Last Action</h3>
+        <p id="action-log" class="action-log">No event triggered yet.</p>
+      </div>
+    </aside>
+  </div>
+
+  <footer class="footer">
+    <span>recslate · pure Python stdlib demo (no external frontend build)</span>
+    <span>MIT License</span>
+  </footer>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
