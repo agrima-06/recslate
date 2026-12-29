@@ -1,4 +1,4 @@
-.PHONY: up down test sim loadtest chaos
+.PHONY: up down test sim loadtest chaos eval
 
 up:
 	docker compose up -d
@@ -17,8 +17,11 @@ sim:
 	python3 scripts/seed_catalog.py --num-titles 1000 --num-profiles 20000 --output-dir data/seed
 	python3 scripts/simulate_events.py --num-titles 1000 --num-profiles 20000 --num-events 500
 
+eval:
+	python3 services/eval/evaluate_recommendations.py --num-titles 300 --num-profiles 60 --k 10
+
 loadtest:
-	@echo "[placeholder] Phase 3+: run homepage p95 latency and throughput load tests."
+	python3 scripts/load_test.py --scenario all --requests-per-scenario 200
 
 chaos:
-	@echo "[placeholder] Phase 3+: run fault-injection drills (Redis outage, ranker timeout, late events)."
+	python3 scripts/chaos_drill.py

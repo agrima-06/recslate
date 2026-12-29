@@ -2,63 +2,44 @@
 
 **recslate** is a Netflix-inspired homepage recommendation system designed to run locally on macOS via Docker and Python, while being sized mathematically for **20M daily active profiles**, **200M homepage requests/day**, and **1B viewing events/day**.
 
-Core logic, HTTP serving (`http.server` fallback), and unit tests run with **pure Python stdlib** (no mandatory third-party ML or web framework installs required), alongside optional adapters for **FastAPI**, **Redis**, and **Postgres**.
+Core logic, HTTP serving (`http.server` fallback), offline evaluation, load testing, chaos drills, and unit tests run with **pure Python stdlib** (no mandatory third-party ML, load-test, or web framework installs required), alongside optional adapters for **FastAPI**, **Redis**, and **Postgres**.
 
 ## Status & Scope
 
 - **Phase 1 (complete):** Repository scaffold, Docker Compose infra (Redis + Postgres), Avro & JSON Schemas, architecture/capacity/failure docs.
 - **Phase 2 (complete):** Viewing-event validator, idempotent SQLite/Postgres storage, fake/Redis cache adapters, watermark & fencing ingest pipeline, fence-first GDPR/CCPA deletion cascade & audit log, synthetic catalog/profile seeder (1,000 titles / 20,000 profiles), and event simulator.
 - **Phase 3 (complete):** Versioned `v1` offline/online feature store with point-in-time joins (`event_time < as_of_time`) and freshness tracker, multi-source candidate generation, pure-Python trainable logistic-regression Stage-2 ranker with timeout/error hooks, hard regional & kids/maturity policy filters, and 5-row homepage assembly with cross-row duplicate suppression.
-- **Phase 4 (complete):** `HomepageService` orchestration, versioned cache-aside + soft/hard TTL (SWR), Stage-2 circuit breaker, graceful `T0`–`T5` degradation, row-level `impression_event` logging, stdlib HTTP server + optional FastAPI adapter, and observability headers (`services/serving/`, `tests/test_serving.py`).
-- **Phase 5+ (planned):** Offline evaluation metrics (NDCG/MRR/coverage/slice checks), load testing, chaos drills, and interactive web demo.
+- **Phase 4 (complete):** `HomepageService` orchestration, versioned cache-aside + soft/hard TTL (SWR), Stage-2 circuit breaker, graceful `T0`–`T5` degradation, row-level `impression_event` logging, stdlib HTTP server + optional FastAPI adapter, and observability headers.
+- **Phase 5 (complete):** Offline recommendation quality evaluation & drift detection (`services/eval/`), stdlib load-test harness (`scripts/load_test.py`), repeatable chaos drills (`scripts/chaos_drill.py`), unit tests (`tests/test_eval_and_chaos.py`), and local measured in-process benchmark table in [`docs/01-architecture.md`](docs/01-architecture.md).
 
-> **Note on estimates vs benchmarks:** All capacity, bandwidth, memory, and latency figures in docs are **back-of-the-envelope exercise estimates**, not measured benchmarks. Actual measured numbers will be recorded in the reserved benchmark table once Phase 5+ load tests run.
+> **Estimates vs measured numbers:** The 20M / 200M / 1B capacity figures are **exercise estimates**. Local in-process measurements from `make loadtest` / `make chaos` are recorded separately in [`docs/01-architecture.md`](docs/01-architecture.md) and do not include networked Redis/Postgres overhead. Offline quality reports (`make eval`) are kept strictly separate from service latency reports.
 
 ## Requirements Coverage (F1–F6 & N1–N5)
 
 | ID | Category | Requirement | Status | Artifacts / Modules |
 | --- | --- | --- | --- | --- |
-| **F1** | Functional | Multi-row personalized homepage serving (candidates, Stage-2 ranking, row assembly) | **Phase 4 complete** | `services/recommender/`, `services/serving/`, `schemas/contracts/homepage_response.json` |
-| **F2** | Functional | Viewing event ingestion (`play`, `pause`, `completion`, `rating` with `rating_value` 1–5 rule) | **Phase 2 + HTTP API complete** | `services/ingest/`, `POST /v1/events` |
-| **F3** | Functional | Impression logging per rendered row for attribution, eval, and training | **Phase 4 emission complete** (offline eval Phase 5+) | `services/serving/impressions.py`, `schemas/events/impression_event.*` |
-| **F4** | Functional | Nearline/online profile feature updates from validated viewing events | **Phase 3 `v1` store complete** | `services/features/store.py`, `tests/test_features.py` |
-| **F5** | Functional | Cold-start & regional/maturity-safe popular fallback rails | **Phase 4 complete (w/ L1 RAM fallback)** | `services/recommender/candidates.py`, `services/serving/service.py` |
-| **F6** | Functional | GDPR/CCPA profile deletion cascade (ledger → tombstone → purge → ingest fence → retrain anti-join) | **Phase 4 complete** (online/offline cascade + HTTP route + cache bypass + PIT anti-join) | `services/ingest/deletion.py`, `POST /v1/profiles/{profile_id}/delete` |
-| **N1** | Non-Functional | p95 homepage latency budget `< 200 ms` (separate cache-hit & cache-miss budgets) | **Headers & SWR complete** (load test Phase 5+) | `docs/01-architecture.md`, `services/serving/` |
-| **N2** | Non-Functional | Throughput & storage sized for 20M profiles / 200M req / 1B events per day | Sizing complete; 1k/20k local seed built | `docs/02-capacity-and-caching.md`, `scripts/seed_catalog.py` |
-| **N3** | Non-Functional | Availability & explicit degradation ladder under Redis/ranker faults | **Phase 4 circuit breaker + T0–T5 complete** (chaos drills Phase 5+) | `services/serving/circuit_breaker.py`, `service.py` |
-| **N4** | Non-Functional | Deduplication, late, and out-of-order viewing event resilience | **Phase 2 complete** | `services/ingest/pipeline.py`, `tests/test_idempotency.py` |
-| **N5** | Non-Functional | Privacy, versioned cache/model/feature keys, and reproducible contracts | **Phase 4 complete** | `hp:v1:{model}:{feature}:{region}:{maturity}:{profile}`, `schemas/` |
+| **F1** | Functional | Multi-row personalized homepage serving (candidates, Stage-2 ranking, row assembly) | **Complete** | `services/recommender/`, `services/serving/`, `schemas/contracts/homepage_response.json` |
+| **F2** | Functional | Viewing event ingestion (`play`, `pause`, `completion`, `rating` with `rating_value` 1–5 rule) | **Complete** | `services/ingest/`, `POST /v1/events` |
+| **F3** | Functional | Impression logging per rendered row for attribution, eval, and training | **Complete** | `services/serving/impressions.py`, `services/eval/`, `schemas/events/impression_event.*` |
+| **F4** | Functional | Nearline/online profile feature updates from validated viewing events | **Complete** | `services/features/store.py`, `tests/test_features.py` |
+| **F5** | Functional | Cold-start & regional/maturity-safe popular fallback rails | **Complete** | `services/recommender/candidates.py`, `services/serving/service.py` |
+| **F6** | Functional | GDPR/CCPA profile deletion cascade (ledger → tombstone → purge → ingest fence → retrain anti-join) | **Complete** | `services/ingest/deletion.py`, `POST /v1/profiles/{profile_id}/delete`, `scripts/chaos_drill.py` |
+| **N1** | Non-Functional | p95 homepage latency budget `< 200 ms` (separate cache-hit & cache-miss budgets) | **Complete (local in-process measured)** | `docs/01-architecture.md`, `scripts/load_test.py` |
+| **N2** | Non-Functional | Throughput & storage sized for 20M profiles / 200M req / 1B events per day | **Complete (exercise math + 1k/20k seed)** | `docs/02-capacity-and-caching.md`, `scripts/seed_catalog.py` |
+| **N3** | Non-Functional | Availability & explicit degradation ladder under Redis/ranker faults | **Complete (breaker + T0–T5 + chaos drills)** | `services/serving/circuit_breaker.py`, `scripts/chaos_drill.py` |
+| **N4** | Non-Functional | Deduplication, late, and out-of-order viewing event resilience | **Complete** | `services/ingest/pipeline.py`, `tests/test_idempotency.py`, `scripts/chaos_drill.py` |
+| **N5** | Non-Functional | Privacy, versioned cache/model/feature keys, and reproducible contracts | **Complete** | `hp:v1:{model}:{feature}:{region}:{maturity}:{profile}`, `services/eval/`, `schemas/` |
 
 ## Serving API Overview (Phase 4)
 
-### Endpoints
-
 | Method | Path | Purpose | Status Codes |
 | --- | --- | --- | --- |
-| `GET` | `/v1/homepage?profile_id=...&region=...` | Serves personalized 5-row homepage (`homepage_response.json`), runs SWR cache-aside, circuit breaker, deletion bypass, and emits row-level impressions | `200`, `400` |
+| `GET` | `/v1/homepage?profile_id=...&region=...` | Serves 5-row homepage (`homepage_response.json`), runs SWR cache-aside, circuit breaker, deletion bypass, and emits row-level impressions | `200`, `400` |
 | `POST` | `/v1/events` | Validates and ingests a `viewing_event` idempotently (watermarks + deletion fence) | `202`, `400` |
 | `POST` | `/v1/profiles/{profile_id}/delete` | Executes fence-first GDPR/CCPA deletion cascade and returns audit record | `200`, `400` |
-| `GET` | `/health` | Returns service health, cache probe, ingest metrics, impression count, SWR refresh count, and circuit-breaker snapshot | `200` |
+| `GET` | `/health` | Service health, cache probe, ingest metrics, impression count, SWR refresh count, and circuit-breaker snapshot | `200` |
 
-### Response Headers (`/v1/homepage`)
-
-| Header | Values / Meaning |
-| --- | --- |
-| `X-Latency-Ms` | Server-side latency in milliseconds |
-| `X-Cache-Status` | `hit`, `stale`, `miss`, or `bypass` (schema `stale_hit` → header `stale`; `unavailable` → header `bypass`) |
-| `X-Fallback-Used` | `true` or `false` |
-| `X-Model-Version` | Active Stage-2 ranker version (e.g., `logreg-v1`) |
-| `X-Feature-Version` | Active feature schema version (e.g., `v1`) |
-
-### Versioned Cache Key & Degradation
-
-- Cache key: `hp:v1:{model_version}:{feature_version}:{region}:{maturity}:{profile_id}` (matches Phase 2 deletion invalidation pattern `hp:v1:*:*:*:*:{profile_id}`).
-- Soft/hard TTL (SWR): default `900s` soft TTL / `3600s` hard TTL; stale hits return immediately (`degradation_tier="T1"`) and trigger the refresh hook.
-- Stage-2 `CircuitBreaker`: trips after consecutive ranker timeouts/errors, cools down to `half_open`, and serves stale cache or `T2` popular fallback.
-- Redis/cache outage: degrades cleanly to in-process L1 RAM region/maturity-safe popular rails (`T4`, `fallback_reason="redis_outage"`).
-- Deleted profile: always bypasses cache (`T5`, `cache_status="bypass"`, `fallback_reason="deleted_profile"`) and never repopulates personalized entries.
-- Optional FastAPI adapter: `services.serving.create_fastapi_app(service)` wraps the same `HomepageService` when `fastapi` + `uvicorn` are installed.
+**Response headers (`/v1/homepage`):** `X-Latency-Ms`, `X-Cache-Status` (`hit`/`stale`/`miss`/`bypass`), `X-Fallback-Used`, `X-Model-Version`, `X-Feature-Version`.
 
 ## Capacity Assumptions (Exercise Estimates — Not Measured Benchmarks)
 
@@ -119,21 +100,26 @@ recslate/
 │   │   ├── circuit_breaker.py
 │   │   ├── impressions.py
 │   │   └── service.py
-│   └── eval/__init__.py
+│   └── eval/
+│       ├── __init__.py
+│       └── evaluate_recommendations.py
 ├── scripts/
 │   ├── seed_catalog.py
-│   └── simulate_events.py
+│   ├── simulate_events.py
+│   ├── load_test.py
+│   └── chaos_drill.py
 ├── tests/
 │   ├── test_idempotency.py
 │   ├── test_deletion_cascade.py
 │   ├── test_features.py
 │   ├── test_recommender.py
-│   └── test_serving.py
+│   ├── test_serving.py
+│   └── test_eval_and_chaos.py
 └── web-demo/
     └── .gitkeep
 ```
 
-## Quickstart (Phase 1–4)
+## Quickstart (All Core Phases 1–5)
 
 ### Run tests (zero external deps, no Docker required)
 
@@ -144,19 +130,32 @@ pytest -q                                # if pytest is installed
 python3 -m unittest discover -s tests -v # stdlib fallback
 ```
 
+### Offline evaluation, load test, chaos drills, and simulation
+
+```bash
+# Offline quality report (NDCG@K, Recall@K, CTR proxy, coverage, drift)
+make eval
+python3 services/eval/evaluate_recommendations.py --num-titles 300 --num-profiles 60 --k 10
+
+# Service latency & throughput load test (cache_hit, cache_miss, mixed)
+make loadtest
+python3 scripts/load_test.py --scenario all --requests-per-scenario 200
+# Optional live HTTP target:
+python3 scripts/load_test.py --url http://127.0.0.1:8000 --requests-per-scenario 100
+
+# Repeatable chaos drills (T4 Redis outage, T2 ranker timeout, dup/late events, deletion fence)
+make chaos
+
+# Synthetic catalog/profile seed + event stream simulation
+make sim
+```
+
 ### Run local serving API (stdlib `http.server`)
 
 ```bash
 python3 -m services.serving.api --host 127.0.0.1 --port 8000
-# Example calls:
 curl -i "http://127.0.0.1:8000/v1/homepage?profile_id=prof-000001&region=US"
 curl "http://127.0.0.1:8000/health"
-```
-
-### Seed synthetic catalog/profiles and run event simulation
-
-```bash
-make sim
 ```
 
 ### Optional local Docker infra (Redis 7.2 + Postgres 16)
@@ -166,16 +165,9 @@ make up
 make down
 ```
 
-Phase 5+ placeholder targets:
-
-```bash
-make loadtest  # Phase 5+: homepage p95 latency & throughput load test harness
-make chaos     # Phase 5+: Redis/ranker fault-injection walkthrough drills
-```
-
 ## Planned Extension: Pro Reliability & Replay Kit
 
-A planned companion extension—the **Pro Reliability & Replay Kit**—will build on these schemas, ingest fences, versioned features, SWR serving layer, and impression logs with deterministic event-log replay, shadow-traffic diffing, deletion-cascade verification tests, and automated chaos scenarios targeting the degradation ladder in [`docs/01-architecture.md`](docs/01-architecture.md).
+A planned companion extension—the **Pro Reliability & Replay Kit**—will build on these schemas, ingest fences, versioned features, SWR serving layer, impression logs, and chaos drills with deterministic event-log replay, shadow-traffic diffing, deletion-cascade verification suites, and production-grade telemetry exporters.
 
 ## License
 

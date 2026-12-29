@@ -106,14 +106,17 @@ When dependencies slow down or fail, `services/serving` sheds personalization in
 | **T4 — Redis Outage** | Homepage L2 cache unreachable / errors spike | Serve precomputed region × maturity popular rails from L1 RAM | `unavailable` / `true` (`redis_outage`) | ~15–25 ms |
 | **T5 — Static Safe Floor** | Severe cascading failure / deleted profile | Embedded safe editorial/popular slate (maturity-safe) | `bypass` / `true` (`degraded_mode` or `deleted_profile`) | `< 15 ms` |
 
-## Reserved Benchmark Table (Measured Values — TBD)
+## Benchmark Table (Local Measured vs Production TBD)
 
-No services or load tests exist in Phase 1. All cells below are intentionally reserved for measured Phase 2+ runs.
+> **Important distinction:** The rows marked **Local In-Process Measured** below come from `make loadtest` and `make chaos` running in Python 3.14.6 on macOS against `sqlite:///:memory:` and `InMemoryFakeCache` (1,000 synthetic titles, 200 requests/scenario, **no network/Redis/Postgres overhead**). They do **not** represent production throughput for the 20M / 200M / 1B exercise estimates above.
 
 | Environment / Scenario | Hardware / Config | RPS | Hit Rate | p50 (ms) | p95 (ms) | p99 (ms) | Error Rate | Measured Date |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| Local Docker — Cache Hit | _TBD (macOS)_ | _TBD_ | _TBD_ | _TBD_ | _TBD_ | _TBD_ | _TBD_ | _TBD_ |
-| Local Docker — Cache Miss | _TBD (macOS)_ | _TBD_ | _TBD_ | _TBD_ | _TBD_ | _TBD_ | _TBD_ | _TBD_ |
-| Local Docker — Mixed (80/20) | _TBD (macOS)_ | _TBD_ | _TBD_ | _TBD_ | _TBD_ | _TBD_ | _TBD_ | _TBD_ |
-| Chaos — Redis Outage (T4) | _TBD_ | _TBD_ | _TBD_ | _TBD_ | _TBD_ | _TBD_ | _TBD_ | _TBD_ |
-| Chaos — Ranker Timeout (T2) | _TBD_ | _TBD_ | _TBD_ | _TBD_ | _TBD_ | _TBD_ | _TBD_ | _TBD_ |
+| Local In-Process — Cache Hit | macOS / Py 3.14.6 / `InMemoryFakeCache` | 28,886.9 | 100.0% | 0.033 | 0.039 | 0.047 | 0.0% | 2026-12-30 |
+| Local In-Process — Cache Miss | macOS / Py 3.14.6 / SQLite `:memory:` (1k titles) | 165.3 | 0.0% | 5.716 | 7.307 | 8.946 | 0.0% | 2026-12-30 |
+| Local In-Process — Mixed (60/20/20) | macOS / Py 3.14.6 / hit + SWR stale + miss | 843.7 | 80.0% | 0.037 | 5.875 | 6.063 | 0.0% | 2026-12-30 |
+| Chaos — Redis Outage (T4) | macOS / Py 3.14.6 / `OutageCache` (kids-safe L1) | _single probe_ | 0.0% | — | 0.234 | — | 0.0% | 2026-12-30 |
+| Local Docker (Redis + Postgres) | _TBD (networked HTTP + Redis + Postgres)_ | _TBD_ | _TBD_ | _TBD_ | _TBD_ | _TBD_ | _TBD_ | _TBD_ |
+| Production / Staged Cluster | _TBD (20M/200M/1B target fleet)_ | _TBD_ | _TBD_ | _TBD_ | _TBD_ | _TBD_ | _TBD_ | _TBD_ |
+
+> Offline recommendation quality metrics (`NDCG@10`, `Recall@10`, CTR proxy, coverage, drift) are intentionally reported **separately** via `make eval` so quality-vs-latency trade-offs stay explicit.
